@@ -2,8 +2,7 @@ const { query } = require('./pool');
 const config = require('../config/env');
 
 async function initDatabase() {
-  // Run this migration separately before creating indexes or running queries
-  // that reference guild_id. IF EXISTS safely skips tables not created yet.
+  // Run migration before creating indexes that reference guild_id.
   await query(`
     ALTER TABLE IF EXISTS server_config ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
     ALTER TABLE IF EXISTS command_config ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
@@ -37,7 +36,7 @@ async function initDatabase() {
     ALTER TABLE web_sessions ADD COLUMN IF NOT EXISTS expire TIMESTAMP(6);
     CREATE INDEX IF NOT EXISTS idx_web_sessions_expire ON web_sessions (expire);
 
-    -- Server configuration per guild
+    -- Server configuration
     CREATE TABLE IF NOT EXISTS server_config (
       guild_id VARCHAR(32) PRIMARY KEY,
       server_name VARCHAR(128) NOT NULL DEFAULT 'Toronto Roleplay',
@@ -89,7 +88,7 @@ async function initDatabase() {
 
     ALTER TABLE command_config ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- ER:LC Sessions
+    -- ER:LC sessions
     CREATE TABLE IF NOT EXISTS sessions (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -147,7 +146,7 @@ async function initDatabase() {
       PRIMARY KEY (session_id, user_id)
     );
 
-    -- Moderation Cases
+    -- Moderation cases
     CREATE TABLE IF NOT EXISTS moderation_cases (
       id SERIAL PRIMARY KEY,
       case_id VARCHAR(32) NOT NULL UNIQUE,
@@ -173,7 +172,7 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_mod_cases_guild_user
     ON moderation_cases (guild_id, user_id);
 
-    -- Staff Profiles
+    -- Staff profiles
     CREATE TABLE IF NOT EXISTS staff_profiles (
       guild_id VARCHAR(32) NOT NULL,
       user_id VARCHAR(32) NOT NULL,
@@ -186,7 +185,7 @@ async function initDatabase() {
 
     ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Promotions History
+    -- Promotions
     CREATE TABLE IF NOT EXISTS promotions (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -203,7 +202,7 @@ async function initDatabase() {
 
     ALTER TABLE promotions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Staff Notes and Activity Records
+    -- Staff records
     CREATE TABLE IF NOT EXISTS staff_records (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -217,7 +216,7 @@ async function initDatabase() {
 
     ALTER TABLE staff_records ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Staff Infractions
+    -- Infractions
     CREATE TABLE IF NOT EXISTS infractions (
       id SERIAL PRIMARY KEY,
       infraction_id VARCHAR(32) NOT NULL UNIQUE,
@@ -240,7 +239,7 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_infractions_guild_user
     ON infractions (guild_id, user_id);
 
-    -- Audit History of Removed Infractions
+    -- Infraction audit history
     CREATE TABLE IF NOT EXISTS infraction_audit_history (
       id SERIAL PRIMARY KEY,
       infraction_id VARCHAR(32) NOT NULL,
@@ -281,7 +280,7 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_tickets_guild_status
     ON tickets (guild_id, status);
 
-    -- Ticket Transcripts
+    -- Ticket transcripts
     CREATE TABLE IF NOT EXISTS ticket_transcripts (
       id SERIAL PRIMARY KEY,
       ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -295,7 +294,7 @@ async function initDatabase() {
 
     ALTER TABLE ticket_transcripts ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Application Types
+    -- Application types
     CREATE TABLE IF NOT EXISTS application_types (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -313,7 +312,7 @@ async function initDatabase() {
 
     ALTER TABLE application_types ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Submitted Applications
+    -- Applications
     CREATE TABLE IF NOT EXISTS applications (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -334,7 +333,7 @@ async function initDatabase() {
 
     ALTER TABLE applications ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Leave of Absence Requests
+    -- LOA requests
     CREATE TABLE IF NOT EXISTS loa_requests (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -355,7 +354,7 @@ async function initDatabase() {
 
     ALTER TABLE loa_requests ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Staff Requests
+    -- Staff requests
     CREATE TABLE IF NOT EXISTS staff_requests (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -371,7 +370,7 @@ async function initDatabase() {
 
     ALTER TABLE staff_requests ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Community Feedback
+    -- Feedback
     CREATE TABLE IF NOT EXISTS feedback (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -403,7 +402,7 @@ async function initDatabase() {
 
     ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Suggestion Votes
+    -- Suggestion votes
     CREATE TABLE IF NOT EXISTS suggestion_votes (
       suggestion_id INTEGER NOT NULL REFERENCES suggestions(id) ON DELETE CASCADE,
       user_id VARCHAR(32) NOT NULL,
@@ -412,7 +411,7 @@ async function initDatabase() {
       PRIMARY KEY (suggestion_id, user_id)
     );
 
-    -- Global Audit Logs
+    -- Audit logs
     CREATE TABLE IF NOT EXISTS audit_logs (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -432,13 +431,27 @@ async function initDatabase() {
     ON audit_logs (guild_id, created_at DESC);
   `);
 
-  // Ensure default config row exists for the configured Toronto Roleplay guild
+  // Ensure default configuration exists.
+  // Explicit PostgreSQL casts fix inconsistent parameter type inference.
   await query(
-    `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, management_role_name)
-     SELECT $1, $2, $3, $4
-     WHERE NOT EXISTS (SELECT 1 FROM server_config WHERE guild_id = $1)`,
+    `INSERT INTO server_config (
+       guild_id,
+       server_name,
+       staff_logs_channel_id,
+       management_role_name
+     )
+     SELECT
+       $1::VARCHAR(32),
+       $2::VARCHAR(128),
+       $3::VARCHAR(32),
+       $4::VARCHAR(128)
+     WHERE NOT EXISTS (
+       SELECT 1
+       FROM server_config
+       WHERE guild_id = $1::VARCHAR(32)
+     )`,
     [
-      config.discord.guildId,
+      String(config.discord.guildId),
       config.defaults.serverName,
       config.defaults.staffLogsChannelId,
       config.defaults.managementRoleName,
