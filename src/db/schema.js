@@ -9,6 +9,7 @@ async function initDatabase() {
       sess JSON NOT NULL,
       expire TIMESTAMP(6) NOT NULL
     );
+    ALTER TABLE web_sessions ADD COLUMN IF NOT EXISTS expire TIMESTAMP(6);
     CREATE INDEX IF NOT EXISTS idx_web_sessions_expire ON web_sessions (expire);
 
     -- Server configuration per guild
@@ -45,6 +46,10 @@ async function initDatabase() {
       ticket_panel_description TEXT NOT NULL DEFAULT 'Select a ticket category below to open a private channel with our staff team.',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
+    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS server_name VARCHAR(128) NOT NULL DEFAULT 'Toronto Roleplay';
+    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS staff_logs_channel_id VARCHAR(32);
+    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS management_role_name VARCHAR(128) NOT NULL DEFAULT '𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭 𝐓𝐞𝐚𝐦';
 
     -- Command configuration (enable/disable + allowed role IDs)
     CREATE TABLE IF NOT EXISTS command_config (
@@ -55,6 +60,7 @@ async function initDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, command_name)
     );
+    ALTER TABLE command_config ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- ER:LC Sessions
     CREATE TABLE IF NOT EXISTS sessions (
@@ -62,7 +68,7 @@ async function initDatabase() {
       guild_id VARCHAR(32) NOT NULL,
       host_id VARCHAR(32) NOT NULL,
       host_tag VARCHAR(128) NOT NULL,
-      status VARCHAR(32) NOT NULL DEFAULT 'active', -- active, full, low, ended
+      status VARCHAR(32) NOT NULL DEFAULT 'active',
       channel_id VARCHAR(32) NOT NULL,
       message_id VARCHAR(32),
       vote_channel_id VARCHAR(32),
@@ -74,6 +80,20 @@ async function initDatabase() {
       ended_at TIMESTAMPTZ,
       ended_by VARCHAR(32)
     );
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS host_id VARCHAR(32);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS host_tag VARCHAR(128);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active';
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS channel_id VARCHAR(32);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS message_id VARCHAR(32);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS vote_channel_id VARCHAR(32);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS vote_message_id VARCHAR(32);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS player_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS max_players INTEGER NOT NULL DEFAULT 40;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS join_code VARCHAR(64);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ended_by VARCHAR(32);
     CREATE INDEX IF NOT EXISTS idx_sessions_guild_status ON sessions (guild_id, status);
 
     -- Session votes (1 active vote per user per session)
@@ -86,6 +106,7 @@ async function initDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (session_id, user_id)
     );
+    ALTER TABLE session_votes ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Tracks user vote actions per session (enforces max 5 vote actions)
     CREATE TABLE IF NOT EXISTS session_vote_actions (
@@ -104,7 +125,7 @@ async function initDatabase() {
       user_tag VARCHAR(128),
       moderator_id VARCHAR(32) NOT NULL,
       moderator_tag VARCHAR(128),
-      action_type VARCHAR(32) NOT NULL, -- warn, timeout, kick, ban, unban
+      action_type VARCHAR(32) NOT NULL,
       reason TEXT NOT NULL,
       duration_seconds INTEGER,
       dm_sent BOOLEAN NOT NULL DEFAULT FALSE,
@@ -114,6 +135,8 @@ async function initDatabase() {
       removed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE moderation_cases ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
+    ALTER TABLE moderation_cases ADD COLUMN IF NOT EXISTS user_id VARCHAR(32);
     CREATE INDEX IF NOT EXISTS idx_mod_cases_guild_user ON moderation_cases (guild_id, user_id);
 
     -- Staff Profiles
@@ -126,6 +149,7 @@ async function initDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, user_id)
     );
+    ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Promotions History
     CREATE TABLE IF NOT EXISTS promotions (
@@ -141,18 +165,20 @@ async function initDatabase() {
       promoted_by_tag VARCHAR(128),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE promotions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Staff Notes & Activity Records
     CREATE TABLE IF NOT EXISTS staff_records (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
       user_id VARCHAR(32) NOT NULL,
-      record_type VARCHAR(32) NOT NULL, -- note, activity
+      record_type VARCHAR(32) NOT NULL,
       content TEXT NOT NULL,
       created_by VARCHAR(32) NOT NULL,
       created_by_tag VARCHAR(128),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE staff_records ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Staff Infractions
     CREATE TABLE IF NOT EXISTS infractions (
@@ -170,6 +196,8 @@ async function initDatabase() {
       active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE infractions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
+    ALTER TABLE infractions ADD COLUMN IF NOT EXISTS user_id VARCHAR(32);
     CREATE INDEX IF NOT EXISTS idx_infractions_guild_user ON infractions (guild_id, user_id);
 
     -- Audit History of Removed Infractions
@@ -185,6 +213,7 @@ async function initDatabase() {
       removal_reason TEXT NOT NULL,
       removed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE infraction_audit_history ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Tickets
     CREATE TABLE IF NOT EXISTS tickets (
@@ -196,7 +225,7 @@ async function initDatabase() {
       opener_tag VARCHAR(128),
       category VARCHAR(64) NOT NULL DEFAULT 'General Support',
       reason TEXT,
-      status VARCHAR(32) NOT NULL DEFAULT 'open', -- open, closed
+      status VARCHAR(32) NOT NULL DEFAULT 'open',
       claimed_by VARCHAR(32),
       claimed_by_tag VARCHAR(128),
       closed_by VARCHAR(32),
@@ -204,6 +233,8 @@ async function initDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       closed_at TIMESTAMPTZ
     );
+    ALTER TABLE tickets ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
+    ALTER TABLE tickets ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'open';
     CREATE INDEX IF NOT EXISTS idx_tickets_guild_status ON tickets (guild_id, status);
 
     -- Ticket Transcripts
@@ -217,6 +248,7 @@ async function initDatabase() {
       transcript_json JSONB NOT NULL DEFAULT '[]'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE ticket_transcripts ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Application Types & Custom Questions
     CREATE TABLE IF NOT EXISTS application_types (
@@ -233,6 +265,7 @@ async function initDatabase() {
       enabled BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE application_types ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Submitted Applications
     CREATE TABLE IF NOT EXISTS applications (
@@ -243,7 +276,7 @@ async function initDatabase() {
       applicant_id VARCHAR(32) NOT NULL,
       applicant_tag VARCHAR(128),
       answers JSONB NOT NULL DEFAULT '[]'::jsonb,
-      status VARCHAR(32) NOT NULL DEFAULT 'pending', -- pending, approved, denied
+      status VARCHAR(32) NOT NULL DEFAULT 'pending',
       review_channel_id VARCHAR(32),
       review_message_id VARCHAR(32),
       reviewer_id VARCHAR(32),
@@ -252,6 +285,7 @@ async function initDatabase() {
       reviewed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE applications ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Leave of Absence (LOA) Requests
     CREATE TABLE IF NOT EXISTS loa_requests (
@@ -262,7 +296,7 @@ async function initDatabase() {
       start_date VARCHAR(64) NOT NULL,
       end_date VARCHAR(64) NOT NULL,
       reason TEXT NOT NULL,
-      status VARCHAR(32) NOT NULL DEFAULT 'pending', -- pending, approved, denied, ended
+      status VARCHAR(32) NOT NULL DEFAULT 'pending',
       log_channel_id VARCHAR(32),
       log_message_id VARCHAR(32),
       reviewed_by VARCHAR(32),
@@ -271,6 +305,7 @@ async function initDatabase() {
       reviewed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE loa_requests ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Staff Requests (/request online|moderator|administrator)
     CREATE TABLE IF NOT EXISTS staff_requests (
@@ -278,13 +313,14 @@ async function initDatabase() {
       guild_id VARCHAR(32) NOT NULL,
       requester_id VARCHAR(32) NOT NULL,
       requester_tag VARCHAR(128),
-      request_type VARCHAR(32) NOT NULL, -- online, moderator, administrator
+      request_type VARCHAR(32) NOT NULL,
       reason TEXT NOT NULL,
       location TEXT,
       pinged_role_id VARCHAR(32),
       channel_id VARCHAR(32),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE staff_requests ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Community Feedback
     CREATE TABLE IF NOT EXISTS feedback (
@@ -298,6 +334,7 @@ async function initDatabase() {
       message_id VARCHAR(32),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE feedback ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     -- Suggestions & Votes
     CREATE TABLE IF NOT EXISTS suggestions (
@@ -306,18 +343,19 @@ async function initDatabase() {
       user_id VARCHAR(32) NOT NULL,
       user_tag VARCHAR(128),
       content TEXT NOT NULL,
-      status VARCHAR(32) NOT NULL DEFAULT 'pending', -- pending, approved, denied, implemented
+      status VARCHAR(32) NOT NULL DEFAULT 'pending',
       review_note TEXT,
       reviewed_by VARCHAR(32),
       channel_id VARCHAR(32),
       message_id VARCHAR(32),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
     CREATE TABLE IF NOT EXISTS suggestion_votes (
       suggestion_id INTEGER NOT NULL REFERENCES suggestions(id) ON DELETE CASCADE,
       user_id VARCHAR(32) NOT NULL,
-      vote_type VARCHAR(16) NOT NULL, -- up, down
+      vote_type VARCHAR(16) NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (suggestion_id, user_id)
     );
@@ -328,20 +366,22 @@ async function initDatabase() {
       guild_id VARCHAR(32) NOT NULL,
       actor_id VARCHAR(32) NOT NULL,
       actor_tag VARCHAR(128),
-      source VARCHAR(32) NOT NULL DEFAULT 'discord', -- discord, dashboard, system
+      source VARCHAR(32) NOT NULL DEFAULT 'discord',
       action VARCHAR(128) NOT NULL,
       target_id VARCHAR(64),
       details JSONB NOT NULL DEFAULT '{}'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
+    ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
     CREATE INDEX IF NOT EXISTS idx_audit_logs_guild_created ON audit_logs (guild_id, created_at DESC);
   `);
 
   // Ensure default config row exists for the configured Toronto Roleplay guild
   await query(
     `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, management_role_name)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (guild_id) DO NOTHING`,
+     SELECT $1, $2, $3, $4
+     WHERE NOT EXISTS (SELECT 1 FROM server_config WHERE guild_id = $1)`,
     [
       config.discord.guildId,
       config.defaults.serverName,
