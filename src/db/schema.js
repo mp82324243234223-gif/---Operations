@@ -1,3 +1,4 @@
+
 const { query } = require('./pool');
 const config = require('../config/env');
 
@@ -26,20 +27,29 @@ const REQUIRED_COLUMNS = [
 ];
 
 async function dropIncompatibleLegacyTables() {
+  console.log('[Database] Schema v2 check starting...');
   for (const [tableName, requiredColumn] of REQUIRED_COLUMNS) {
-    const tableExists = await query(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
+    const regRes = await query(
+      `SELECT c.oid, n.nspname AS schema_name
+       FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.oid = to_regclass($1)`,
       [tableName]
     );
-    if (tableExists.rows.length === 0) continue;
+    if (regRes.rows.length === 0) continue;
 
-    const colExists = await query(
-      `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`,
-      [tableName, requiredColumn]
+    const { oid, schema_name: schemaName } = regRes.rows[0];
+    const colRes = await query(
+      `SELECT 1 FROM pg_catalog.pg_attribute
+       WHERE attrelid = $1 AND attname = $2 AND NOT attisdropped`,
+      [oid, requiredColumn]
     );
-    if (colExists.rows.length === 0) {
-      console.warn(`[Database] Replacing incompatible legacy table "${tableName}" (missing column "${requiredColumn}")...`);
-      await query(`DROP TABLE IF EXISTS "${tableName}" CASCADE`);
+
+    if (colRes.rows.length === 0) {
+      console.warn(`[Database] Dropping incompatible legacy table "${schemaName}"."${tableName}" (missing "${requiredColumn}")...`);
+      const safeSchema = schemaName.replace(/"/g, '""');
+      const safeTable = tableName.replace(/"/g, '""');
+      await query(`DROP TABLE IF EXISTS "${safeSchema}"."${safeTable}" CASCADE`);
     }
   }
 }
