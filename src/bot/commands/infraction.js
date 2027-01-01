@@ -112,7 +112,7 @@ module.exports = {
       await sendChannelLog(
         client,
         interaction.guildId,
-        'staff_logs_channel_id',
+        'staff_movements_channel_id',
         buildSimpleLogEmbed({
           title: `Staff Infraction Issued • ${infractionId}`,
           color: '#DC2626',
@@ -196,7 +196,7 @@ module.exports = {
       await sendChannelLog(
         client,
         interaction.guildId,
-        'staff_logs_channel_id',
+        'staff_movements_channel_id',
         buildSimpleLogEmbed({
           title: `Staff Infraction Removed • ${infractionId}`,
           color: '#16A34A',
