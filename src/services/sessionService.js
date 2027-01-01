@@ -11,7 +11,7 @@ const activeTimers = new Map();
 async function getActiveSession(guildId) {
   const res = await query(
     `SELECT * FROM sessions
-     WHERE guild_id = $1 AND status IN ('active', 'full', 'low')
+     WHERE guild_id = $1 AND status IN ('voting', 'active', 'full', 'low')
      ORDER BY started_at DESC
      LIMIT 1`,
     [guildId]
@@ -56,12 +56,14 @@ async function fetchLivePlayerMetrics() {
 
 function buildSessionEmbed(session, serverConfig, metrics) {
   const statusLabels = {
+    voting: '🗳️ Voting Open',
     active: '🟢 Session Active',
     full: '🔴 Server Full',
     low: '🟡 Low Population',
     ended: '⚫ Session Ended',
   };
   const statusColors = {
+    voting: serverConfig.embed_color || '#1E3A8A',
     active: serverConfig.embed_color || '#1E3A8A',
     full: '#DC2626',
     low: '#D97706',
@@ -109,7 +111,7 @@ function buildVoteEmbed(session, serverConfig, voteCount, closed = false) {
       ? `${serverConfig.server_name || 'Toronto Roleplay'} • Session Vote Closed`
       : `${serverConfig.server_name || 'Toronto Roleplay'} • Session Vote`,
     description: closed
-      ? 'Voting for this session has closed because the session ended.'
+      ? 'Voting for this session has closed.'
       : serverConfig.session_vote_message,
     color: closed ? '#475569' : serverConfig.embed_color || '#1E3A8A',
     fields: [
@@ -147,7 +149,7 @@ function startSessionUpdater(client, guildId, sessionId) {
   const timer = setInterval(async () => {
     try {
       const session = await getSessionById(sessionId);
-      if (!session || session.status === 'ended') {
+      if (!session || session.status === 'ended' || session.status === 'voting') {
         stopSessionUpdater(guildId);
         return;
       }
@@ -191,14 +193,68 @@ async function restoreActiveSessionUpdaters(client) {
   }
 }
 
-async function startSession({ client, guildId, channelId, hostId, hostTag, source = 'discord' }) {
+async function createVoteAnnouncement({ client, guildId, channelId, actorId, actorTag, source = 'discord' }) {
   const existing = await getActiveSession(guildId);
   if (existing) {
-    throw new Error(`An active session (#${existing.id}) is already running. Shut it down before starting a new one.`);
+    if (existing.status === 'voting') {
+      throw new Error(`A session vote (#${existing.id}) is already open. Use /session start to start it or /session shutdown to cancel it.`);
+    }
+    throw new Error(`An active session (#${existing.id}) is already running. Shut it down before starting a new vote.`);
   }
 
   const cfg = await getServerConfig(guildId);
   const targetChannelId = channelId || cfg.session_channel_id;
+  if (!targetChannelId) {
+    throw new Error('No session channel provided or configured in Server Configuration.');
+  }
+
+  const channel = await client.channels.fetch(targetChannelId).catch(() => null);
+  if (!channel || !channel.isTextBased()) {
+    throw new Error('Target vote channel could not be found.');
+  }
+
+  const insertRes = await query(
+    `INSERT INTO sessions (guild_id, host_id, host_tag, status, channel_id, vote_channel_id, player_count, max_players)
+     VALUES ($1, $2, $3, 'voting', $4, $4, 0, 40)
+     RETURNING *`,
+    [guildId, actorId, actorTag, targetChannelId]
+  );
+  const session = insertRes.rows[0];
+
+  const voteCount = 0;
+  const embed = buildVoteEmbed(session, cfg, voteCount, false);
+  const msg = await channel.send({
+    embeds: [embed],
+    components: buildVoteComponents(session.id, false),
+  });
+
+  await query('UPDATE sessions SET vote_message_id = $1 WHERE id = $2', [msg.id, session.id]);
+  session.vote_message_id = msg.id;
+
+  await logAudit({
+    guildId,
+    actorId,
+    actorTag,
+    source,
+    action: 'SESSION_VOTE_POSTED',
+    targetId: String(session.id),
+    details: { channelId: targetChannelId, messageId: msg.id },
+  });
+
+  return { session, message: msg, voteCount };
+}
+
+async function startSession({ client, guildId, channelId, hostId, hostTag, source = 'discord' }) {
+  const existing = await getActiveSession(guildId);
+  if (!existing) {
+    throw new Error('No session vote found. You must run /session vote before starting a session.');
+  }
+  if (existing.status !== 'voting') {
+    throw new Error(`An active session (#${existing.id}) is already running. Shut it down before starting a new one.`);
+  }
+
+  const cfg = await getServerConfig(guildId);
+  const targetChannelId = channelId || cfg.session_channel_id || existing.channel_id;
   if (!targetChannelId) {
     throw new Error('No session channel provided or configured in Server Configuration.');
   }
@@ -210,22 +266,30 @@ async function startSession({ client, guildId, channelId, hostId, hostTag, sourc
 
   const metrics = await fetchLivePlayerMetrics();
 
-  const insertRes = await query(
-    `INSERT INTO sessions (guild_id, host_id, host_tag, status, channel_id, player_count, max_players, join_code)
-     VALUES ($1, $2, $3, 'active', $4, $5, $6, $7)
+  const updateRes = await query(
+    `UPDATE sessions
+     SET host_id = $1,
+         host_tag = $2,
+         status = 'active',
+         channel_id = $3,
+         player_count = $4,
+         max_players = $5,
+         join_code = $6,
+         started_at = NOW()
+     WHERE id = $7
      RETURNING *`,
     [
-      guildId,
       hostId,
       hostTag,
       targetChannelId,
       metrics.available && metrics.players !== null ? metrics.players : 0,
       metrics.available && metrics.maxPlayers !== null ? metrics.maxPlayers : 40,
       metrics.joinKey || null,
+      existing.id,
     ]
   );
 
-  const session = insertRes.rows[0];
+  const session = updateRes.rows[0];
   const embed = buildSessionEmbed(session, cfg, metrics);
   const sentMsg = await channel.send({ embeds: [embed] });
 
@@ -256,45 +320,6 @@ async function startSession({ client, guildId, channelId, hostId, hostTag, sourc
   );
 
   return { session, metrics };
-}
-
-async function createVoteAnnouncement({ client, guildId, channelId, actorId, actorTag, source = 'discord' }) {
-  const session = await getActiveSession(guildId);
-  if (!session) {
-    throw new Error('There is no active session. Start a session first using `/session start`.');
-  }
-
-  const cfg = await getServerConfig(guildId);
-  const targetChannelId = channelId || session.channel_id || cfg.session_channel_id;
-  const channel = await client.channels.fetch(targetChannelId).catch(() => null);
-  if (!channel || !channel.isTextBased()) {
-    throw new Error('Target vote channel could not be found.');
-  }
-
-  const voteCount = await getSessionVoteCount(session.id);
-  const embed = buildVoteEmbed(session, cfg, voteCount, false);
-  const msg = await channel.send({
-    embeds: [embed],
-    components: buildVoteComponents(session.id, false),
-  });
-
-  await query('UPDATE sessions SET vote_channel_id = $1, vote_message_id = $2 WHERE id = $3', [
-    targetChannelId,
-    msg.id,
-    session.id,
-  ]);
-
-  await logAudit({
-    guildId,
-    actorId,
-    actorTag,
-    source,
-    action: 'SESSION_VOTE_POSTED',
-    targetId: String(session.id),
-    details: { channelId: targetChannelId, messageId: msg.id },
-  });
-
-  return { session, message: msg, voteCount };
 }
 
 async function toggleSessionVote({ client, guildId, sessionId, userId, userTag }) {
@@ -366,8 +391,8 @@ async function toggleSessionVote({ client, guildId, sessionId, userId, userTag }
 
 async function announceSessionFull({ client, guildId, channelId, actorId, actorTag, source = 'discord' }) {
   const session = await getActiveSession(guildId);
-  if (!session) {
-    throw new Error('There is no active session to mark as full.');
+  if (!session || session.status === 'voting') {
+    throw new Error('There is no started session to mark as full. Run /session start first.');
   }
 
   const cfg = await getServerConfig(guildId);
@@ -422,8 +447,8 @@ async function announceSessionFull({ client, guildId, channelId, actorId, actorT
 
 async function announceSessionLow({ client, guildId, channelId, actorId, actorTag, source = 'discord' }) {
   const session = await getActiveSession(guildId);
-  if (!session) {
-    throw new Error('There is no active session to mark as low population.');
+  if (!session || session.status === 'voting') {
+    throw new Error('There is no started session to mark as low population. Run /session start first.');
   }
 
   const cfg = await getServerConfig(guildId);
@@ -476,7 +501,7 @@ async function announceSessionLow({ client, guildId, channelId, actorId, actorTa
 async function shutdownSession({ client, guildId, endedBy, endedByTag, source = 'discord' }) {
   const session = await getActiveSession(guildId);
   if (!session) {
-    throw new Error('There is no active session to shut down.');
+    throw new Error('There is no active session or open vote to shut down.');
   }
 
   stopSessionUpdater(guildId);
@@ -513,7 +538,6 @@ async function shutdownSession({ client, guildId, endedBy, endedByTag, source = 
     }
   }
 
-  // Close session voting embed if one exists
   if (client.isReady() && endedSession.vote_channel_id && endedSession.vote_message_id) {
     const voteCh = await client.channels.fetch(endedSession.vote_channel_id).catch(() => null);
     if (voteCh && voteCh.isTextBased()) {
