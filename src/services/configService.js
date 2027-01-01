@@ -55,6 +55,7 @@ const ALLOWED_CONFIG_FIELDS = new Set([
   'staff_logs_channel_id',
   'mod_logs_channel_id',
   'session_channel_id',
+  'session_ping_role_id',
   'promotion_channel_id',
   'ticket_category_id',
   'ticket_log_channel_id',
