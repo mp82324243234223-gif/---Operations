@@ -69,6 +69,8 @@ async function initDatabase() {
       server_name VARCHAR(128) NOT NULL DEFAULT 'Toronto Roleplay',
       staff_logs_channel_id VARCHAR(32),
       mod_logs_channel_id VARCHAR(32),
+      staff_movements_channel_id VARCHAR(32) DEFAULT '1584327497825386667',
+      infraction_channel_id VARCHAR(32),
       session_channel_id VARCHAR(32),
       session_ping_role_id VARCHAR(32),
       promotion_channel_id VARCHAR(32),
@@ -99,6 +101,8 @@ async function initDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE server_config ADD COLUMN IF NOT EXISTS session_ping_role_id VARCHAR(32);
+    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS infraction_channel_id VARCHAR(32);
+    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS staff_movements_channel_id VARCHAR(32) DEFAULT '1584327497825386667';
 
     CREATE TABLE IF NOT EXISTS command_config (
       guild_id VARCHAR(32) NOT NULL,
@@ -375,12 +379,13 @@ async function initDatabase() {
   const existingCfg = await query('SELECT 1 FROM server_config WHERE guild_id = $1::varchar', [config.discord.guildId]);
   if (existingCfg.rows.length === 0) {
     await query(
-      `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, management_role_name)
-       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar)`,
+      `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, staff_movements_channel_id, management_role_name)
+       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar)`,
       [
         config.discord.guildId,
         config.defaults.serverName,
         config.defaults.staffLogsChannelId,
+        '1584327497825386667',
         config.defaults.managementRoleName,
       ]
     );
