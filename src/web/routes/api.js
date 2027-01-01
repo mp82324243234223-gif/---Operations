@@ -7,7 +7,7 @@ const {
   getAllCommandConfigs,
   updateCommandConfig,
 } = require('../../services/configService');
-const { getAuditLogs, logAudit } = require('../../services/auditService');
+const { getAuditLogs, logAudit, sendChannelLog, buildSimpleLogEmbed } = require('../../services/auditService');
 const erlcApi = require('../../services/erlcApi');
 const sessionService = require('../../services/sessionService');
 const staffService = require('../../services/staffService');
@@ -21,7 +21,6 @@ function createApiRouter(client, auth) {
   const guildId = config.discord.guildId;
   const { requireAuth, requireManagement } = auth;
 
-  // All API routes require authenticated staff/management
   router.use(requireAuth);
 
   // 1. OVERVIEW
@@ -81,7 +80,7 @@ function createApiRouter(client, auth) {
     }
   });
 
-  // 2. BOT STATUS + GUILD METADATA (CHANNELS & ROLES)
+  // 2. BOT STATUS + GUILD METADATA
   router.get('/bot-status', async (req, res) => {
     try {
       const guild = client.isReady() ? await client.guilds.fetch(guildId).catch(() => null) : null;
@@ -413,6 +412,23 @@ function createApiRouter(client, auth) {
         details: { userId, infractionType, reason },
       });
 
+      await sendChannelLog(
+        client,
+        guildId,
+        'staff_movements_channel_id',
+        buildSimpleLogEmbed({
+          title: `Staff Infraction Issued • ${infractionId}`,
+          color: '#DC2626',
+          fields: [
+            { name: 'Staff Member', value: `<@${userId}> (${userTag})`, inline: true },
+            { name: 'Type', value: infractionType, inline: true },
+            { name: 'Issued By', value: `<@${req.session.user.id}>`, inline: true },
+            { name: 'Reason', value: reason, inline: false },
+            { name: 'Evidence', value: evidence || 'None provided', inline: false },
+          ],
+        })
+      );
+
       res.json({ ok: true, infraction: inserted.rows[0] });
     } catch (err) {
       res.status(400).json({ error: err.message });
@@ -445,6 +461,22 @@ function createApiRouter(client, auth) {
         targetId: inf.infraction_id,
         details: { reason },
       });
+
+      await sendChannelLog(
+        client,
+        guildId,
+        'staff_movements_channel_id',
+        buildSimpleLogEmbed({
+          title: `Staff Infraction Removed • ${inf.infraction_id}`,
+          color: '#16A34A',
+          fields: [
+            { name: 'Staff Member', value: `<@${inf.user_id}>`, inline: true },
+            { name: 'Removed By', value: `<@${req.session.user.id}>`, inline: true },
+            { name: 'Removal Reason', value: reason || 'Removed via dashboard', inline: false },
+          ],
+        })
+      );
+
       res.json({ ok: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
