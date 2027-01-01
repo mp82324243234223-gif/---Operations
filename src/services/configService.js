@@ -22,6 +22,7 @@ const DEFAULT_COMMANDS = [
   'ping',
 ];
 
+const DEFAULT_STAFF_MOVEMENTS_CHANNEL_ID = '1584327497825386667';
 const configCache = new Map();
 
 async function getServerConfig(guildId = config.discord.guildId) {
@@ -32,13 +33,14 @@ async function getServerConfig(guildId = config.discord.guildId) {
   let res = await query('SELECT * FROM server_config WHERE guild_id = $1', [guildId]);
   if (res.rows.length === 0) {
     await query(
-      `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, management_role_name)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, staff_movements_channel_id, management_role_name)
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (guild_id) DO NOTHING`,
       [
         guildId,
         config.defaults.serverName,
         config.defaults.staffLogsChannelId,
+        DEFAULT_STAFF_MOVEMENTS_CHANNEL_ID,
         config.defaults.managementRoleName,
       ]
     );
@@ -46,6 +48,9 @@ async function getServerConfig(guildId = config.discord.guildId) {
   }
 
   const row = res.rows[0];
+  if (!row.staff_movements_channel_id) {
+    row.staff_movements_channel_id = DEFAULT_STAFF_MOVEMENTS_CHANNEL_ID;
+  }
   configCache.set(guildId, row);
   return row;
 }
@@ -54,6 +59,8 @@ const ALLOWED_CONFIG_FIELDS = new Set([
   'server_name',
   'staff_logs_channel_id',
   'mod_logs_channel_id',
+  'staff_movements_channel_id',
+  'infraction_channel_id',
   'session_channel_id',
   'session_ping_role_id',
   'promotion_channel_id',
@@ -114,8 +121,12 @@ async function updateServerConfig(guildId, updates) {
     RETURNING *
   `;
   const res = await query(sql, values);
-  configCache.set(guildId, res.rows[0]);
-  return res.rows[0];
+  const row = res.rows[0];
+  if (!row.staff_movements_channel_id) {
+    row.staff_movements_channel_id = DEFAULT_STAFF_MOVEMENTS_CHANNEL_ID;
+  }
+  configCache.set(guildId, row);
+  return row;
 }
 
 async function ensureCommandConfigs(guildId = config.discord.guildId) {
