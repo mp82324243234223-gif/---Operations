@@ -1,4 +1,3 @@
-
 const { query } = require('./pool');
 const config = require('../config/env');
 
@@ -33,7 +32,7 @@ async function dropIncompatibleLegacyTables() {
       `SELECT c.oid, n.nspname AS schema_name
        FROM pg_catalog.pg_class c
        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-       WHERE c.oid = to_regclass($1)`,
+       WHERE c.oid = to_regclass($1::text)`,
       [tableName]
     );
     if (regRes.rows.length === 0) continue;
@@ -41,7 +40,7 @@ async function dropIncompatibleLegacyTables() {
     const { oid, schema_name: schemaName } = regRes.rows[0];
     const colRes = await query(
       `SELECT 1 FROM pg_catalog.pg_attribute
-       WHERE attrelid = $1 AND attname = $2 AND NOT attisdropped`,
+       WHERE attrelid = $1::oid AND attname = $2::text AND NOT attisdropped`,
       [oid, requiredColumn]
     );
 
@@ -371,17 +370,19 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_audit_logs_guild_created ON audit_logs (guild_id, created_at DESC);
   `);
 
-  await query(
-    `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, management_role_name)
-     SELECT $1, $2, $3, $4
-     WHERE NOT EXISTS (SELECT 1 FROM server_config WHERE guild_id = $1)`,
-    [
-      config.discord.guildId,
-      config.defaults.serverName,
-      config.defaults.staffLogsChannelId,
-      config.defaults.managementRoleName,
-    ]
-  );
+  const existingCfg = await query('SELECT 1 FROM server_config WHERE guild_id = $1::varchar', [config.discord.guildId]);
+  if (existingCfg.rows.length === 0) {
+    await query(
+      `INSERT INTO server_config (guild_id, server_name, staff_logs_channel_id, management_role_name)
+       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar)`,
+      [
+        config.discord.guildId,
+        config.defaults.serverName,
+        config.defaults.staffLogsChannelId,
+        config.defaults.managementRoleName,
+      ]
+    );
+  }
 
   console.log('[Database] PostgreSQL schema verified and ready.');
 }
