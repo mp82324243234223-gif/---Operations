@@ -120,7 +120,7 @@ async function promoteStaff({
     ],
   });
 
-  await sendChannelLog(client, guildId, 'promotion_channel_id', announceEmbed);
+  await sendChannelLog(client, guildId, 'staff_movements_channel_id', announceEmbed);
 
   await logAudit({
     guildId,
