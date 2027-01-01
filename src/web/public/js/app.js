@@ -678,10 +678,11 @@ async function renderConfig(el) {
       <form id="cfg-form" class="form-grid">
         <div class="form-group"><label>Server Name</label><input name="server_name" value="${esc(c.server_name)}" /></div>
         <div class="form-group"><label>Default Embed Color (Hex)</label><input name="embed_color" value="${esc(c.embed_color)}" /></div>
-        <div class="form-group"><label>Staff Logs Channel (LOA / Infractions)</label><select name="staff_logs_channel_id">${channelOptions(c.staff_logs_channel_id)}</select></div>
+        <div class="form-group"><label>Staff Logs Channel (LOA &amp; General Logs)</label><select name="staff_logs_channel_id">${channelOptions(c.staff_logs_channel_id)}</select></div>
+        <div class="form-group"><label>Staff Movements Channel (Promotions &amp; Infractions)</label><select name="staff_movements_channel_id">${channelOptions(c.staff_movements_channel_id)}</select></div>
         <div class="form-group"><label>Moderation Logs Channel</label><select name="mod_logs_channel_id">${channelOptions(c.mod_logs_channel_id)}</select></div>
         <div class="form-group"><label>Session Channel</label><select name="session_channel_id">${channelOptions(c.session_channel_id)}</select></div>
-        <div class="form-group"><label>Promotion Announcements Channel</label><select name="promotion_channel_id">${channelOptions(c.promotion_channel_id)}</select></div>
+        <div class="form-group"><label>Session Ping Role (Vote, Start &amp; Low)</label><select name="session_ping_role_id">${roleOptions(c.session_ping_role_id)}</select></div>
         <div class="form-group"><label>Ticket Category</label><select name="ticket_category_id">${channelOptions(c.ticket_category_id)}</select></div>
         <div class="form-group"><label>Ticket Logs Channel</label><select name="ticket_log_channel_id">${channelOptions(c.ticket_log_channel_id)}</select></div>
         <div class="form-group"><label>Staff Request Channel</label><select name="staff_request_channel_id">${channelOptions(c.staff_request_channel_id)}</select></div>
