@@ -70,6 +70,7 @@ async function initDatabase() {
       staff_logs_channel_id VARCHAR(32),
       mod_logs_channel_id VARCHAR(32),
       session_channel_id VARCHAR(32),
+      session_ping_role_id VARCHAR(32),
       promotion_channel_id VARCHAR(32),
       ticket_category_id VARCHAR(32),
       ticket_log_channel_id VARCHAR(32),
@@ -97,6 +98,7 @@ async function initDatabase() {
       ticket_panel_description TEXT NOT NULL DEFAULT 'Select a ticket category below to open a private channel with our staff team.',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS session_ping_role_id VARCHAR(32);
 
     CREATE TABLE IF NOT EXISTS command_config (
       guild_id VARCHAR(32) NOT NULL,
