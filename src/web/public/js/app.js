@@ -216,24 +216,27 @@ async function renderErlc(el) {
 
 async function renderSessions(el) {
   const d = await api('/api/sessions');
+  const st = d.active?.status || null;
+  const isVoting = st === 'voting';
+  const isRunning = st === 'active' || st === 'full' || st === 'low';
   el.innerHTML = `
     <div class="card">
       <h3>Session Controls</h3>
       ${
         d.active
-          ? `<p style="margin-bottom:12px">Active Session <strong>#${d.active.id}</strong> • Status: <span class="pill pill-success">${esc(d.active.status)}</span> • Players: <strong>${d.active.player_count}/${d.active.max_players}</strong> • Votes: <strong>${d.active.vote_count}</strong></p>`
-          : '<p class="stat-sub" style="margin-bottom:12px">No active session currently running.</p>'
+          ? `<p style="margin-bottom:12px">Current Session <strong>#${d.active.id}</strong> • Status: <span class="pill ${isVoting ? 'pill-warning' : 'pill-success'}">${esc(st)}</span> • Players: <strong>${d.active.player_count}/${d.active.max_players}</strong> • Votes: <strong>${d.active.vote_count}</strong></p>`
+          : '<p class="stat-sub" style="margin-bottom:12px">No session vote or active session running. Post a Session Vote first to start a session.</p>'
       }
       <div class="form-group" style="max-width:340px;margin-bottom:12px">
         <label>Target Channel (optional override)</label>
         <select id="sess-channel">${channelOptions('')}</select>
       </div>
       <div class="btn-row">
-        <button class="btn btn-success" data-sess="start" ${!state.isManagement || d.active ? 'disabled' : ''}>Start Session</button>
-        <button class="btn btn-primary" data-sess="vote" ${!state.isManagement || !d.active ? 'disabled' : ''}>Post Vote</button>
-        <button class="btn btn-danger" data-sess="full" ${!state.isManagement || !d.active ? 'disabled' : ''}>Mark Full</button>
-        <button class="btn btn-warning" data-sess="low" ${!state.isManagement || !d.active ? 'disabled' : ''}>Mark Low</button>
-        <button class="btn btn-secondary" data-sess="shutdown" ${!state.isManagement || !d.active ? 'disabled' : ''}>Shutdown Session</button>
+        <button class="btn btn-primary" data-sess="vote" ${!state.isManagement || d.active ? 'disabled' : ''}>1. Post Vote</button>
+        <button class="btn btn-success" data-sess="start" ${!state.isManagement || !isVoting ? 'disabled' : ''}>2. Start Session</button>
+        <button class="btn btn-danger" data-sess="full" ${!state.isManagement || !isRunning ? 'disabled' : ''}>Mark Full</button>
+        <button class="btn btn-warning" data-sess="low" ${!state.isManagement || !isRunning ? 'disabled' : ''}>Mark Low</button>
+        <button class="btn btn-secondary" data-sess="shutdown" ${!state.isManagement || !d.active ? 'disabled' : ''}>Shutdown / Cancel</button>
       </div>
     </div>
     <div class="card">
