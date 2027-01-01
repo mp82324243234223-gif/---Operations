@@ -1,50 +1,60 @@
 const { query } = require('./pool');
 const config = require('../config/env');
 
-async function initDatabase() {
-  // Optional 1-time reset if your PostgreSQL DB has old conflicting tables from another bot.
-  // Only runs when RESET_OPERATIONS_TABLES=true is explicitly set in FadeHost Environment.
-  if (String(process.env.RESET_OPERATIONS_TABLES || '').toLowerCase() === 'true') {
-    console.warn('[Database] RESET_OPERATIONS_TABLES=true detected. Recreating OPERATIONS tables cleanly...');
-    await query(`
-      DROP TABLE IF EXISTS
-        suggestion_votes,
-        suggestions,
-        feedback,
-        staff_requests,
-        loa_requests,
-        applications,
-        application_types,
-        ticket_transcripts,
-        tickets,
-        infraction_audit_history,
-        infractions,
-        staff_records,
-        promotions,
-        staff_profiles,
-        moderation_cases,
-        session_vote_actions,
-        session_votes,
-        sessions,
-        command_config,
-        server_config,
-        audit_logs,
-        web_sessions
-      CASCADE;
-    `);
+const REQUIRED_COLUMNS = [
+  ['server_config', 'embed_color'],
+  ['command_config', 'allowed_role_ids'],
+  ['sessions', 'host_id'],
+  ['session_votes', 'session_id'],
+  ['session_vote_actions', 'action_count'],
+  ['moderation_cases', 'active'],
+  ['staff_profiles', 'joined_staff_at'],
+  ['promotions', 'new_rank'],
+  ['staff_records', 'record_type'],
+  ['infractions', 'active'],
+  ['infraction_audit_history', 'removal_reason'],
+  ['tickets', 'opener_id'],
+  ['ticket_transcripts', 'transcript_text'],
+  ['application_types', 'questions'],
+  ['applications', 'applicant_id'],
+  ['loa_requests', 'user_tag'],
+  ['staff_requests', 'request_type'],
+  ['feedback', 'user_tag'],
+  ['suggestions', 'user_tag'],
+  ['suggestion_votes', 'vote_type'],
+  ['audit_logs', 'actor_id'],
+];
+
+async function dropIncompatibleLegacyTables() {
+  for (const [tableName, requiredColumn] of REQUIRED_COLUMNS) {
+    const tableExists = await query(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
+      [tableName]
+    );
+    if (tableExists.rows.length === 0) continue;
+
+    const colExists = await query(
+      `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`,
+      [tableName, requiredColumn]
+    );
+    if (colExists.rows.length === 0) {
+      console.warn(`[Database] Replacing incompatible legacy table "${tableName}" (missing column "${requiredColumn}")...`);
+      await query(`DROP TABLE IF EXISTS "${tableName}" CASCADE`);
+    }
   }
+}
+
+async function initDatabase() {
+  await dropIncompatibleLegacyTables();
 
   await query(`
-    -- Express PostgreSQL session store
     CREATE TABLE IF NOT EXISTS web_sessions (
       sid VARCHAR NOT NULL PRIMARY KEY,
       sess JSON NOT NULL,
       expire TIMESTAMP(6) NOT NULL
     );
-    ALTER TABLE web_sessions ADD COLUMN IF NOT EXISTS expire TIMESTAMP(6);
     CREATE INDEX IF NOT EXISTS idx_web_sessions_expire ON web_sessions (expire);
 
-    -- Server configuration per guild
     CREATE TABLE IF NOT EXISTS server_config (
       guild_id VARCHAR(32) PRIMARY KEY,
       server_name VARCHAR(128) NOT NULL DEFAULT 'Toronto Roleplay',
@@ -78,12 +88,7 @@ async function initDatabase() {
       ticket_panel_description TEXT NOT NULL DEFAULT 'Select a ticket category below to open a private channel with our staff team.',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS server_name VARCHAR(128) NOT NULL DEFAULT 'Toronto Roleplay';
-    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS staff_logs_channel_id VARCHAR(32);
-    ALTER TABLE server_config ADD COLUMN IF NOT EXISTS management_role_name VARCHAR(128) NOT NULL DEFAULT '𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭 𝐓𝐞𝐚𝐦';
 
-    -- Command configuration
     CREATE TABLE IF NOT EXISTS command_config (
       guild_id VARCHAR(32) NOT NULL,
       command_name VARCHAR(64) NOT NULL,
@@ -92,9 +97,7 @@ async function initDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, command_name)
     );
-    ALTER TABLE command_config ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- ER:LC Sessions
     CREATE TABLE IF NOT EXISTS sessions (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -112,23 +115,8 @@ async function initDatabase() {
       ended_at TIMESTAMPTZ,
       ended_by VARCHAR(32)
     );
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS host_id VARCHAR(32);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS host_tag VARCHAR(128);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active';
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS channel_id VARCHAR(32);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS message_id VARCHAR(32);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS vote_channel_id VARCHAR(32);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS vote_message_id VARCHAR(32);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS player_count INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS max_players INTEGER NOT NULL DEFAULT 40;
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS join_code VARCHAR(64);
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;
-    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ended_by VARCHAR(32);
     CREATE INDEX IF NOT EXISTS idx_sessions_guild_status ON sessions (guild_id, status);
 
-    -- Session votes
     CREATE TABLE IF NOT EXISTS session_votes (
       id SERIAL PRIMARY KEY,
       session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -138,12 +126,7 @@ async function initDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (session_id, user_id)
     );
-    ALTER TABLE session_votes ADD COLUMN IF NOT EXISTS session_id INTEGER;
-    ALTER TABLE session_votes ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE session_votes ADD COLUMN IF NOT EXISTS user_id VARCHAR(32);
-    ALTER TABLE session_votes ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
 
-    -- Session vote actions
     CREATE TABLE IF NOT EXISTS session_vote_actions (
       session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
       user_id VARCHAR(32) NOT NULL,
@@ -151,7 +134,6 @@ async function initDatabase() {
       PRIMARY KEY (session_id, user_id)
     );
 
-    -- Moderation Cases
     CREATE TABLE IF NOT EXISTS moderation_cases (
       id SERIAL PRIMARY KEY,
       case_id VARCHAR(32) NOT NULL UNIQUE,
@@ -170,12 +152,8 @@ async function initDatabase() {
       removed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE moderation_cases ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE moderation_cases ADD COLUMN IF NOT EXISTS user_id VARCHAR(32);
-    ALTER TABLE moderation_cases ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
     CREATE INDEX IF NOT EXISTS idx_mod_cases_guild_user ON moderation_cases (guild_id, user_id);
 
-    -- Staff Profiles
     CREATE TABLE IF NOT EXISTS staff_profiles (
       guild_id VARCHAR(32) NOT NULL,
       user_id VARCHAR(32) NOT NULL,
@@ -185,10 +163,7 @@ async function initDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, user_id)
     );
-    ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
 
-    -- Promotions History
     CREATE TABLE IF NOT EXISTS promotions (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -202,10 +177,7 @@ async function initDatabase() {
       promoted_by_tag VARCHAR(128),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE promotions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE promotions ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
 
-    -- Staff Notes & Activity Records
     CREATE TABLE IF NOT EXISTS staff_records (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -216,9 +188,7 @@ async function initDatabase() {
       created_by_tag VARCHAR(128),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE staff_records ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Staff Infractions
     CREATE TABLE IF NOT EXISTS infractions (
       id SERIAL PRIMARY KEY,
       infraction_id VARCHAR(32) NOT NULL UNIQUE,
@@ -234,12 +204,8 @@ async function initDatabase() {
       active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE infractions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE infractions ADD COLUMN IF NOT EXISTS user_id VARCHAR(32);
-    ALTER TABLE infractions ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
     CREATE INDEX IF NOT EXISTS idx_infractions_guild_user ON infractions (guild_id, user_id);
 
-    -- Audit History of Removed Infractions
     CREATE TABLE IF NOT EXISTS infraction_audit_history (
       id SERIAL PRIMARY KEY,
       infraction_id VARCHAR(32) NOT NULL,
@@ -252,9 +218,7 @@ async function initDatabase() {
       removal_reason TEXT NOT NULL,
       removed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE infraction_audit_history ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Tickets
     CREATE TABLE IF NOT EXISTS tickets (
       id SERIAL PRIMARY KEY,
       ticket_code VARCHAR(32) NOT NULL UNIQUE,
@@ -272,13 +236,8 @@ async function initDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       closed_at TIMESTAMPTZ
     );
-    ALTER TABLE tickets ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE tickets ADD COLUMN IF NOT EXISTS opener_id VARCHAR(32);
-    ALTER TABLE tickets ADD COLUMN IF NOT EXISTS opener_tag VARCHAR(128);
-    ALTER TABLE tickets ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'open';
     CREATE INDEX IF NOT EXISTS idx_tickets_guild_status ON tickets (guild_id, status);
 
-    -- Ticket Transcripts
     CREATE TABLE IF NOT EXISTS ticket_transcripts (
       id SERIAL PRIMARY KEY,
       ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -289,9 +248,7 @@ async function initDatabase() {
       transcript_json JSONB NOT NULL DEFAULT '[]'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE ticket_transcripts ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Application Types
     CREATE TABLE IF NOT EXISTS application_types (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -306,9 +263,7 @@ async function initDatabase() {
       enabled BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE application_types ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Submitted Applications
     CREATE TABLE IF NOT EXISTS applications (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -326,9 +281,7 @@ async function initDatabase() {
       reviewed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE applications ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Leave of Absence (LOA) Requests
     CREATE TABLE IF NOT EXISTS loa_requests (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -346,10 +299,7 @@ async function initDatabase() {
       reviewed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE loa_requests ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE loa_requests ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
 
-    -- Staff Requests
     CREATE TABLE IF NOT EXISTS staff_requests (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -362,9 +312,7 @@ async function initDatabase() {
       channel_id VARCHAR(32),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE staff_requests ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
 
-    -- Community Feedback
     CREATE TABLE IF NOT EXISTS feedback (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -376,10 +324,7 @@ async function initDatabase() {
       message_id VARCHAR(32),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE feedback ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE feedback ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
 
-    -- Suggestions & Votes
     CREATE TABLE IF NOT EXISTS suggestions (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -393,8 +338,6 @@ async function initDatabase() {
       message_id VARCHAR(32),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS user_tag VARCHAR(128);
 
     CREATE TABLE IF NOT EXISTS suggestion_votes (
       suggestion_id INTEGER NOT NULL REFERENCES suggestions(id) ON DELETE CASCADE,
@@ -404,7 +347,6 @@ async function initDatabase() {
       PRIMARY KEY (suggestion_id, user_id)
     );
 
-    -- Global Audit Logs
     CREATE TABLE IF NOT EXISTS audit_logs (
       id SERIAL PRIMARY KEY,
       guild_id VARCHAR(32) NOT NULL,
@@ -416,8 +358,6 @@ async function initDatabase() {
       details JSONB NOT NULL DEFAULT '{}'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS guild_id VARCHAR(32);
-    ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
     CREATE INDEX IF NOT EXISTS idx_audit_logs_guild_created ON audit_logs (guild_id, created_at DESC);
   `);
 
