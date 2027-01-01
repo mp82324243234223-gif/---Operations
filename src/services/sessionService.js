@@ -5,7 +5,6 @@ const { logAudit, sendChannelLog, buildSimpleLogEmbed } = require('./auditServic
 const { brandEmbed } = require('../bot/utils/embeds');
 const erlcApi = require('./erlcApi');
 
-// Map<guildId, NodeJS.Timeout>
 const activeTimers = new Map();
 
 async function getActiveSession(guildId) {
@@ -223,7 +222,10 @@ async function createVoteAnnouncement({ client, guildId, channelId, actorId, act
 
   const voteCount = 0;
   const embed = buildVoteEmbed(session, cfg, voteCount, false);
+  const pingContent = cfg.session_ping_role_id ? `<@&${cfg.session_ping_role_id}>` : undefined;
+
   const msg = await channel.send({
+    content: pingContent,
     embeds: [embed],
     components: buildVoteComponents(session.id, false),
   });
@@ -291,7 +293,33 @@ async function startSession({ client, guildId, channelId, hostId, hostTag, sourc
 
   const session = updateRes.rows[0];
   const embed = buildSessionEmbed(session, cfg, metrics);
-  const sentMsg = await channel.send({ embeds: [embed] });
+
+  // Ping Session Ping role AND everyone who voted
+  const rolePing = cfg.session_ping_role_id ? `<@&${cfg.session_ping_role_id}>` : '';
+  const votersRes = await query('SELECT user_id FROM session_votes WHERE session_id = $1', [session.id]);
+  const voterIds = votersRes.rows.map((r) => r.user_id);
+
+  const contentParts = [];
+  if (rolePing) contentParts.push(rolePing);
+  if (voterIds.length > 0) {
+    const mentions = [];
+    let len = (rolePing ? rolePing.length + 1 : 0) + 12;
+    for (const uid of voterIds) {
+      const tag = `<@${uid}> `;
+      if (len + tag.length > 1950) break;
+      mentions.push(`<@${uid}>`);
+      len += tag.length;
+    }
+    if (mentions.length > 0) {
+      contentParts.push(`**Voters:** ${mentions.join(' ')}`);
+    }
+  }
+  const startContent = contentParts.join('\n');
+
+  const sentMsg = await channel.send({
+    content: startContent || undefined,
+    embeds: [embed],
+  });
 
   await query('UPDATE sessions SET message_id = $1 WHERE id = $2', [sentMsg.id, session.id]);
   session.message_id = sentMsg.id;
@@ -305,7 +333,7 @@ async function startSession({ client, guildId, channelId, hostId, hostTag, sourc
     source,
     action: 'SESSION_START',
     targetId: String(session.id),
-    details: { channelId: targetChannelId, metrics },
+    details: { channelId: targetChannelId, voterCount: voterIds.length, metrics },
   });
 
   await sendChannelLog(
@@ -314,7 +342,7 @@ async function startSession({ client, guildId, channelId, hostId, hostTag, sourc
     'staff_logs_channel_id',
     buildSimpleLogEmbed({
       title: 'Session Started',
-      description: `Session **#${session.id}** started by <@${hostId}> in <#${targetChannelId}>.`,
+      description: `Session **#${session.id}** started by <@${hostId}> in <#${targetChannelId}> (${voterIds.length} voter(s) pinged).`,
       color: '#16A34A',
     })
   );
@@ -477,7 +505,8 @@ async function announceSessionLow({ client, guildId, channelId, actorId, actorTa
     ],
   });
 
-  await channel.send({ embeds: [embed] });
+  const pingContent = cfg.session_ping_role_id ? `<@&${cfg.session_ping_role_id}>` : undefined;
+  await channel.send({ content: pingContent, embeds: [embed] });
 
   if (session.message_id) {
     const sessCh = await client.channels.fetch(session.channel_id).catch(() => null);
@@ -492,7 +521,7 @@ async function announceSessionLow({ client, guildId, channelId, actorId, actorTa
     source,
     action: 'SESSION_LOW',
     targetId: String(session.id),
-    details: { capacityText },
+    details: { capacityText, pingedRoleId: cfg.session_ping_role_id || null },
   });
 
   return { session, metrics };
