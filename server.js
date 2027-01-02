@@ -25,47 +25,31 @@ async function bootstrap() {
   // 2. Create Discord client
   const client = createDiscordClient();
 
-  // 3. Set bot activity when Discord is ready
-  client.once('ready', () => {
-    client.user.setActivity('🍁 Toronto Roleplay', {
-      type: 3 // Watching
-    });
-
-    console.log('[Bot] Watching 🍁 Toronto Roleplay');
-  });
-
-  // 4. Optionally auto-deploy slash commands to guild
+  // 3. Optionally auto-deploy slash commands to guild
   if (config.discord.autoDeployCommands) {
     try {
       await deployCommands();
     } catch (err) {
-      console.error(
-        '[Commands] Auto-deploy failed (you can run `npm run deploy-commands` manually):',
-        err.message
-      );
+      console.error('[Commands] Auto-deploy failed (you can run `npm run deploy-commands` manually):', err.message);
     }
   }
 
-  // 5. Start Express Web Dashboard immediately
+  // 4. Start Express Web Dashboard immediately (FadeHost / HTTP health checks)
   const app = createWebApp(client);
   const server = app.listen(config.port, '0.0.0.0', () => {
-    console.log(
-      `[Web] OPERATIONS dashboard listening on port ${config.port} (${config.dashboardUrl})`
-    );
+    console.log(`[Web] OPERATIONS dashboard listening on port ${config.port} (${config.dashboardUrl})`);
   });
 
-  // 6. Log into Discord Gateway
+  // 5. Log into Discord Gateway
   await client.login(config.discord.token);
 
   // Graceful shutdown
   const shutdown = async (signal) => {
     console.log(`[System] Received ${signal}, shutting down cleanly...`);
     server.close();
-
     try {
       await client.destroy();
     } catch (_) {}
-
     process.exit(0);
   };
 
